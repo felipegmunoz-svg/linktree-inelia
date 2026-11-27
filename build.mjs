@@ -54,6 +54,7 @@ a{color:inherit;text-decoration:none}
 .kicker{margin:0;color:var(--suave);font-weight:700;font-size:15px}
 .card h2{margin:10px 0 18px;font-size:24px;line-height:1.25;font-weight:800}
 .card img.foto{width:100%;border-radius:10px;display:block;aspect-ratio:4/3;object-fit:cover}
+.card img.foto.quadrada{aspect-ratio:1/1}
 .card p.txt{margin:18px auto 0;line-height:1.5;font-size:15px;color:#555;font-weight:300}
 .btn{display:inline-block;margin:26px auto 0;min-width:230px;padding:16px 28px;background:var(--laranja);color:#fff;font-weight:700;border-radius:4px}
 .btn.sec{background:transparent;color:var(--laranja);border:2px solid var(--laranja);margin-left:0}
@@ -64,7 +65,8 @@ a{color:inherit;text-decoration:none}
 const COOKIE = (t) => `<div class="cookies" id="ck" hidden><div>${esc(t.cookies)}</div><button type="button" id="ckok">${esc(t.ok)}</button></div>`;
 
 // Rastreio: GTM (o contêiner que as páginas antigas já carregavam) + um evento CUSTOMIZADO por clique.
-// Nunca `InitiateCheckout` nem outro evento padrão do Meta: a blindagem do pixel proíbe (medicao-e-campanhas §8).
+// Nunca `InitiateCheckout`: a blindagem do pixel proíbe (medicao-e-campanhas §8); o IC sai do servidor, pela porta de compra.
+// Só nas páginas de produtos (o catálogo, §82.4531): o pixel 818 com PageView e ViewContent, ver PIXEL_CATALOGO.
 function head(titulo, lang, pagina, icone = "img/favicon.png") {
   return `<!doctype html>
 <html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -90,6 +92,53 @@ const JS = `<script>
     if(window.gtag)gtag('event','linktree_click',p);
   });
   try{var ck=document.getElementById('ck');if(ck&&!localStorage.getItem('lt_ck')){ck.hidden=false;document.getElementById('ckok').onclick=function(){localStorage.setItem('lt_ck','1');ck.hidden=true}}}catch(_){var c=document.getElementById('ck');if(c)c.hidden=false}
+})();
+</script>`;
+
+// Catálogo (§82.4531, 27/11/2026): pixel 818, PageView ao abrir e ViewContent no clique de um produto que vai à porta
+// (content_name = o produto), cada um com o mesmo event_id no navegador e na CAPI (POST /comprar/evento da porta, que
+// aceita o host links.ineliagarcia.com). O clique no Programa, que vai à página de vendas, não leva ViewContent: a página
+// de vendas já manda o dela. Fora de links.ineliagarcia.com (a prévia local) o pixel não carrega e nada vai à porta.
+// Origem: quem chega com ?o=catalogo-email (só esse valor) tem o o= dos botões da porta trocado; os parâmetros de campanha
+// da visita (utm_*, fbclid, gclid) substituem os do linktree em todos os botões, como nas páginas de vendas.
+const PIXEL_CATALOGO = `<script>
+(function(){
+  var prod=location.hostname==='links.ineliagarcia.com';window.__pixel=prod;
+  var nid=function(){try{return crypto.randomUUID()}catch(e){return Date.now().toString(36)+Math.random().toString(36).slice(2)}};
+  window.__envia=function(b){if(!prod)return;try{fetch('https://ineliagarcia.com/comprar/evento',{method:'POST',credentials:'include',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).catch(function(){})}catch(e){}};
+  window.__nid=nid;
+  if(!prod){console.log('catalogo: previa, pixel desligado');return;}
+  !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
+  fbq('init','818254985993999');
+  var idPv=nid();fbq('track','PageView',{},{eventID:idPv});
+  var manda=function(){setTimeout(function(){window.__envia({evento:'PageView',event_id:idPv,url:location.href})},300)};
+  if(document.readyState==='complete'){manda()}else{window.addEventListener('load',manda,{once:true})}
+})();
+</script>`;
+
+const JS_CATALOGO = `<script>
+(function(){
+  var q=new URLSearchParams(location.search);
+  var CAMPANHA=['utm_source','utm_medium','utm_campaign','utm_content','utm_term','fbclid','gclid','gbraid','wbraid'];
+  var veio=CAMPANHA.filter(function(k){return q.get(k)});
+  var email=q.get('o')==='catalogo-email';
+  document.querySelectorAll('a[data-lt]').forEach(function(a){
+    try{
+      var u=new URL(a.href);
+      if(veio.length){['utm_source','utm_medium','utm_campaign','utm_content','utm_term'].forEach(function(k){u.searchParams.delete(k)});veio.forEach(function(k){u.searchParams.set(k,q.get(k).slice(0,200))})}
+      if(email&&u.hostname==='ineliagarcia.com'&&u.pathname.indexOf('/comprar/')===0)u.searchParams.set('o','catalogo-email');
+      a.href=u.toString();
+    }catch(e){}
+  });
+  document.addEventListener('click',function(e){
+    var a=e.target.closest('a[data-lt]');if(!a)return;
+    var u;try{u=new URL(a.href)}catch(_){return}
+    if(u.hostname!=='ineliagarcia.com'||u.pathname.indexOf('/comprar/')!==0)return;
+    var nome=(u.searchParams.get('p')||'plataforma').slice(0,100);
+    if(!window.__nid)return;var id=window.__nid();
+    if(window.fbq)fbq('track','ViewContent',{content_name:nome},{eventID:id});
+    if(window.__envia)window.__envia({evento:'ViewContent',event_id:id,url:location.href,content_name:nome});
+  });
 })();
 </script>`;
 
@@ -128,10 +177,10 @@ function paginaProdutos(k) {
       const txt = c.txt.map((x) => `<p class="txt">${esc(x)}</p>`).join("");
       const comprar = `<a class="btn" data-lt="comprar-${c.id}" rel="noopener" href="${esc(comUtm(c.href, k, "produtos", c.id))}">${esc(p.adquirir)}</a>`;
       const saber = c.destaque ? `<a class="btn sec" data-lt="saber-mais" rel="noopener" href="${esc(comUtm(p.landing, k, "produtos", "saber-mais"))}">${esc(p.saber)}</a>` : "";
-      return `<section class="card"><p class="kicker">${esc(c.kicker)}</p><h2>${esc(c.titulo)}</h2><img class="foto" loading="lazy" src="/img/${c.img}" alt="${esc(c.titulo)}">${txt}<div class="acoes">${comprar}${saber}</div></section>`;
+      return `<section class="card"><p class="kicker">${esc(c.kicker)}</p><h2>${esc(c.titulo)}</h2><img class="foto${c.quadrada ? " quadrada" : ""}" loading="lazy" src="/img/${c.img}" alt="${esc(c.titulo)}">${txt}<div class="acoes">${comprar}${saber}</div></section>`;
     })
     .join("");
-  return head(t.produtos.titulo_pag, t.lang, `produtos-${k}`) + `<main class="prod"><div class="avatar"><img src="/img/avatar-prod.jpg" alt="Inelia Garcia">${BADGE}</div><h1 class="nome">${esc(SITE.nome)}</h1><p class="sub">${SITE.handle}</p>${cards}</main><div class="fim"></div>${rodape()}${COOKIE(t)}${JS}</body></html>`;
+  return head(t.produtos.titulo_pag, t.lang, `produtos-${k}`).replace("</head>", PIXEL_CATALOGO + "</head>") + `<main class="prod"><div class="avatar"><img src="/img/avatar-prod.jpg" alt="Inelia Garcia">${BADGE}</div><h1 class="nome">${esc(SITE.nome)}</h1><p class="sub">${SITE.handle}</p>${cards}</main><div class="fim"></div>${rodape()}${COOKIE(t)}${JS}${JS_CATALOGO}</body></html>`;
 }
 
 function pagina404() {
