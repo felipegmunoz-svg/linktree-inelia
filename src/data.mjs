@@ -205,7 +205,6 @@ export const IDIOMAS = {
     path: "link-it",
     titulo: "Inelia Garcia",
     tagline: "Teacher of the Teachers",
-    aviso: "In novembre, il Black November porta una condizione speciale",
     cookies: "Usiamo i cookie per personalizzare i contenuti e migliorare la tua esperienza.",
     ok: "Ok, ho capito",
     botoes: [
@@ -218,7 +217,6 @@ export const IDIOMAS = {
     path: "link-fr",
     titulo: "Inelia Garcia",
     tagline: "Teacher of the Teachers",
-    aviso: "En novembre, le Black November apporte une condition spéciale",
     cookies: "Nous utilisons des cookies pour personnaliser le contenu et améliorer votre expérience.",
     ok: "Ok, compris",
     botoes: [
